@@ -29,6 +29,7 @@ channel and six competitors', snapshotted once a day.
 | brain-youtube-channels | Every tracked channel: latest numbers and the change over N days (default 30). Start here for YouTube questions |
 | brain-youtube-videos | One channel's videos with views and views per day; filter by date, Shorts, topic |
 | brain-video-results | One video's views at about 7, 30 and 90 days, against its topic's median |
+| brain-tag-videos | Set the topic on videos (up to 100 a call); a topic already set is kept unless overwrite is true |
 | brain-reports | Saved reports, newest first with their decision counts; one report in full by date or documentId |
 | brain-decisions | Decisions recorded with reports; open ones by default, soonest due first, with overdue flagged |
 | brain-save-report | Save a report (Markdown summary, its data, proposed decisions) |
@@ -47,7 +48,9 @@ channel and six competitors', snapshotted once a day.
 - **Subscribers** are null when a channel hides them, and YouTube rounds them (21,600, not 21,612).
 - **Milestones** (7, 30, 90 days) use the nearest snapshot within a few days of the day; outside
   that, the value is null with the reason.
-- **Topics** are set by people in the admin, so most videos have none until someone tags them.
+- **Topics** are set by people in the admin or with brain-tag-videos. A topic median needs other
+  videos with the same topic, so tag a channel's videos before reading topic medians
+  (brain-youtube-videos with untagged=true lists the ones without a topic).
 
 ## Writing
 - **One report per kind and date.** A second save is refused (and the existing report returned)
@@ -60,8 +63,8 @@ channel and six competitors', snapshotted once a day.
 
 ## Permissions
 Each tool is its own checkbox on an admin token: Plugins tab → brain → "MCP tools". A reporting
-client needs the read tools; only a client that saves reports needs brain-save-report and
-brain-update-decision.
+client needs the read tools; only a client that saves reports or tags videos needs
+brain-save-report, brain-update-decision and brain-tag-videos.
 `;
 
 export type BuildInfo = { version: string | null; commit: string | null; builtAt: string | null };

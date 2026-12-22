@@ -21,6 +21,7 @@ const BRAIN_TOOLS = [
   'brain-youtube-channels',
   'brain-youtube-videos',
   'brain-video-results',
+  'brain-tag-videos',
   'brain-save-report',
   'brain-reports',
   'brain-decisions',
@@ -141,6 +142,21 @@ test.describe('the brain on the MCP server', () => {
     const channels = await mcp.call('brain-youtube-channels', { days: 7 })
     expect(channels.error).toBeUndefined()
     expect(Array.isArray(channels.result.channels)).toBeTruthy()
+  })
+
+  test('brain-tag-videos refuses an unknown video and writes nothing', async ({ request }) => {
+    test.skip(!accessKey, 'needs a database with no admin yet (CI)')
+    const mcp = mcpClient(request, accessKey)
+    await mcp.connect()
+    // CI has no YouTube key, so no videos are synced: the tagging rules are in brain-topics.spec.ts
+    const res = await mcp.call('brain-tag-videos', { tags: [{ video: 'zzzzzzzzzzz', topic: 'Getting started' }] })
+    expect(res.error).toBeUndefined()
+    expect(res.result).toMatchObject({ changed: 0, notFound: 1 })
+    expect(res.result.results[0].action).toBe('not-found')
+
+    const untagged = await mcp.call('brain-youtube-videos', { channel: '@Strapi', untagged: true })
+    expect(untagged.error).toBeUndefined()
+    expect(untagged.result.videos.every((v: any) => v.topic === null)).toBeTruthy()
   })
 
   test('the decisions loop: save a report, read it back, see its decisions in due order', async ({ request }) => {
