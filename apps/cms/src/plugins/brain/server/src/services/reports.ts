@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
 import { UID } from '../content-types';
+import { byDue, countByStatus, invalidReportDates, isOverdue } from '../utils/decisions';
 import { utcDay } from '../utils/youtube-math';
 
 /**
@@ -13,15 +14,19 @@ import { utcDay } from '../utils/youtube-math';
  * partial, every write is stamped with `via`, and nothing leaves Pulse.
  */
 
+/** decisions are a handful a month; this only guards against a runaway table */
+const MAX_DECISIONS_SCANNED = 1000;
+
 const docs = (strapi: Core.Strapi, uid: string) => strapi.documents(uid as any) as any;
 
-const shapeDecision = (d: any) => ({
+const shapeDecision = (d: any, today = utcDay()) => ({
   documentId: d.documentId,
   text: d.text,
   owner: d.owner ?? null,
   due: d.due ?? null,
   status: d.status,
   outcome: d.outcome ?? null,
+  overdue: isOverdue(d, today),
   ...(d.report ? { report: { documentId: d.report.documentId, date: d.report.date, kind: d.report.kind } } : {}),
 });
 
@@ -32,7 +37,13 @@ export const reports = ({ strapi }: { strapi: Core.Strapi }) => ({
     args: { date?: string; kind?: string; summary: string; data?: unknown; decisions?: NewDecision[]; overwrite?: boolean },
     via: string
   ) {
-    const date = args.date ? utcDay(args.date) : utcDay();
+    // every date is checked before anything is written, so a bad due date can't
+    // leave a report saved without the rest of its decisions
+    const invalid = invalidReportDates(args);
+    if (invalid.length) {
+      return { saved: false, reason: `not a real date (use YYYY-MM-DD): ${invalid.join(', ')}` };
+    }
+    const date = args.date ?? utcDay();
     const kind = args.kind ?? 'youtube-monthly';
     const existing: any = await docs(strapi, UID.report).findFirst({ filters: { kind, date } });
     if (existing && !args.overwrite) {
@@ -53,7 +64,7 @@ export const reports = ({ strapi }: { strapi: Core.Strapi }) => ({
     const created = [];
     for (const d of args.decisions ?? []) {
       const row = await docs(strapi, UID.decision).create({
-        data: { report: report.documentId, text: d.text, owner: d.owner ?? null, due: d.due ? utcDay(d.due) : null, status: 'open', via },
+        data: { report: report.documentId, text: d.text, owner: d.owner ?? null, due: d.due ?? null, status: 'open', via },
       });
       created.push(shapeDecision(row));
     }
@@ -65,21 +76,80 @@ export const reports = ({ strapi }: { strapi: Core.Strapi }) => ({
       ...(status !== 'any' ? { status } : {}),
       ...(owner ? { owner: { $containsi: owner } } : {}),
     };
-    const [rows, total] = await Promise.all([
+    // all matching rows are sorted before the limit is applied: cutting by
+    // newest first would drop an older decision that is due sooner
+    const [rows, total]: [any[], number] = await Promise.all([
       docs(strapi, UID.decision).findMany({
         filters,
         populate: { report: { fields: ['date', 'kind'] } },
         sort: 'createdAt:desc',
-        limit,
+        limit: MAX_DECISIONS_SCANNED,
       }),
       docs(strapi, UID.decision).count({ filters }),
     ]);
-    // soonest due first, undated last — sorted here because SQLite and
-    // Postgres put NULLs at opposite ends of an ORDER BY
-    const byDue = [...(rows as any[])].sort((a, b) =>
-      a.due === b.due ? 0 : !a.due ? 1 : !b.due ? -1 : String(a.due).localeCompare(String(b.due))
-    );
-    return { status, total, decisions: byDue.map(shapeDecision) };
+    const today = utcDay();
+    const sorted = byDue(rows);
+    return {
+      status,
+      today,
+      total,
+      returned: Math.min(limit, sorted.length),
+      overdue: sorted.filter((d) => isOverdue(d, today)).length,
+      decisions: sorted.slice(0, limit).map((d) => shapeDecision(d, today)),
+    };
+  },
+
+  /**
+   * Without date or documentId: the newest reports, each with its decision
+   * counts. With one of them: that report in full (summary, data, decisions),
+   * so the next report can compare against it.
+   */
+  async list({ kind, limit = 12, date, documentId }: { kind?: string; limit?: number; date?: string; documentId?: string } = {}) {
+    if (date || documentId) {
+      const filters: any = documentId ? { documentId } : { date, ...(kind ? { kind } : {}) };
+      const row: any = await docs(strapi, UID.report).findFirst({
+        filters,
+        sort: 'date:desc',
+        populate: { decisions: true },
+      });
+      if (!row) return { error: `no report found for ${documentId ? `documentId ${documentId}` : `date ${date}${kind ? ` and kind ${kind}` : ''}`}` };
+      const today = utcDay();
+      return {
+        report: {
+          documentId: row.documentId,
+          date: row.date,
+          kind: row.kind,
+          via: row.via ?? null,
+          updatedAt: row.updatedAt,
+          summary: row.summary,
+          data: row.data ?? null,
+          decisionCounts: countByStatus(row.decisions ?? []),
+          decisions: byDue(row.decisions ?? []).map((d: any) => shapeDecision(d, today)),
+        },
+      };
+    }
+    const filters: any = kind ? { kind } : {};
+    const [rows, total] = await Promise.all([
+      docs(strapi, UID.report).findMany({
+        filters,
+        fields: ['date', 'kind', 'via', 'updatedAt'],
+        populate: { decisions: { fields: ['status'] } },
+        sort: 'date:desc',
+        limit,
+      }),
+      docs(strapi, UID.report).count({ filters }),
+    ]);
+    return {
+      total,
+      reports: (rows as any[]).map((r) => ({
+        documentId: r.documentId,
+        date: r.date,
+        kind: r.kind,
+        via: r.via ?? null,
+        updatedAt: r.updatedAt,
+        decisionCounts: countByStatus(r.decisions ?? []),
+      })),
+    };
   },
 
   async updateDecision(args: { documentId: string; status?: string; outcome?: string }, via: string) {

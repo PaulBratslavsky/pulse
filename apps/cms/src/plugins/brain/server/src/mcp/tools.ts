@@ -31,6 +31,8 @@ export type BrainTool = {
 const brain = (strapi: Core.Strapi, name: 'stats' | 'reports') => strapi.plugin('brain').service(name) as any;
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}/, 'YYYY-MM-DD');
+/** a whole day and nothing after it; the service also checks it is a real calendar day */
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
 
 export const BRAIN_TOOLS: BrainTool[] = [
   {
@@ -121,20 +123,21 @@ export const BRAIN_TOOLS: BrainTool[] = [
       'it was written from, and optionally the decisions it proposes, each saved as an open decision ' +
       'for a person to own. One report per kind and date: a second save is refused (and the existing ' +
       'one returned) unless overwrite=true, which replaces summary and data but never removes ' +
-      'decisions. Internal only — nothing is sent or published.',
+      'decisions. Every date must be a real day (YYYY-MM-DD); if one is not, nothing is saved. ' +
+      'Internal only — nothing is sent or published.',
     access: 'write',
     input: () =>
       z.object({
         summary: z.string().min(1).max(50_000).describe('The report, in Markdown'),
         data: z.record(z.string(), z.any()).optional().describe('The numbers behind it, as an object'),
         kind: z.enum(['youtube-monthly']).optional().describe("Default 'youtube-monthly'"),
-        date: isoDate.optional().describe('Report date, YYYY-MM-DD (default today, UTC)'),
+        date: day.optional().describe('Report date, YYYY-MM-DD (default today, UTC)'),
         decisions: z
           .array(
             z.object({
               text: z.string().min(3).max(1000).describe('What we will do'),
               owner: z.string().max(100).optional().describe('Who owns it'),
-              due: isoDate.optional().describe('YYYY-MM-DD'),
+              due: day.optional().describe('YYYY-MM-DD'),
             })
           )
           .max(20)
@@ -148,8 +151,9 @@ export const BRAIN_TOOLS: BrainTool[] = [
     name: 'brain-decisions',
     title: 'Brain: decisions',
     description:
-      'Decisions recorded with reports, soonest due first, each with the report it came from. Default ' +
-      'is the open ones — read these before writing the next report, and say what happened to each.',
+      'Decisions recorded with reports, soonest due first (undated last), each with the report it came ' +
+      'from and overdue=true when it is open and past due. Default is the open ones — read these before ' +
+      'writing the next report, and say what happened to each.',
     access: 'read',
     input: () =>
       z.object({
@@ -158,6 +162,26 @@ export const BRAIN_TOOLS: BrainTool[] = [
         limit: z.number().int().min(1).max(200).optional().describe('Max decisions (default 50)'),
       }),
     execute: (strapi, args) => brain(strapi, 'reports').decisions(args),
+  },
+
+  {
+    name: 'brain-reports',
+    title: 'Brain: reports',
+    description:
+      'Saved reports. Without date or documentId: the newest first (default 12), each with its date, ' +
+      'kind and how many of its decisions are open, done and dropped. With date (YYYY-MM-DD) or ' +
+      'documentId: that one report in full — its Markdown summary, the data it was written from, and ' +
+      'its decisions. Read the last report before writing the next one, so the new one compares ' +
+      'against its numbers.',
+    access: 'read',
+    input: () =>
+      z.object({
+        kind: z.enum(['youtube-monthly']).optional().describe('Only this kind'),
+        date: day.optional().describe('Return the report for this date in full'),
+        documentId: z.string().min(1).optional().describe('Return this report in full'),
+        limit: z.number().int().min(1).max(100).optional().describe('Max reports in the list (default 12)'),
+      }),
+    execute: (strapi, args) => brain(strapi, 'reports').list(args),
   },
 
   {

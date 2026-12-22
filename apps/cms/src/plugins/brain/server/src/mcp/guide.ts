@@ -17,8 +17,9 @@ channel and six competitors', snapshotted once a day.
 1. Call **brain-guide** once a session (this text, plus which build production runs).
 2. Before writing a report, call **brain-health**. If its status isn't "ok", say so in the report:
    name stale channels and missing days instead of comparing across them.
-3. Read the open decisions (**brain-decisions**) before writing the next report, and say what
-   happened to each.
+3. Read the last report (**brain-reports**, then its date for the full text) and the open
+   decisions (**brain-decisions**) before writing the next report. Compare against the last
+   report's numbers, and say what happened to each decision.
 
 ## Tools
 | Tool | Use it for |
@@ -28,7 +29,8 @@ channel and six competitors', snapshotted once a day.
 | brain-youtube-channels | Every tracked channel: latest numbers and the change over N days (default 30). Start here for YouTube questions |
 | brain-youtube-videos | One channel's videos with views and views per day; filter by date, Shorts, topic |
 | brain-video-results | One video's views at about 7, 30 and 90 days, against its topic's median |
-| brain-decisions | Decisions recorded with reports; open ones by default, soonest due first |
+| brain-reports | Saved reports, newest first with their decision counts; one report in full by date or documentId |
+| brain-decisions | Decisions recorded with reports; open ones by default, soonest due first, with overdue flagged |
 | brain-save-report | Save a report (Markdown summary, its data, proposed decisions) |
 | brain-update-decision | Close a decision (done or dropped) with its outcome, or change its status |
 
@@ -50,6 +52,8 @@ channel and six competitors', snapshotted once a day.
 ## Writing
 - **One report per kind and date.** A second save is refused (and the existing report returned)
   unless overwrite is true. Overwrite replaces the summary and data, and never removes decisions.
+- **Dates are real days** (YYYY-MM-DD). If the report date or any due date isn't, nothing is
+  saved, and the reply names the bad field.
 - **Decisions** start open, each with a person as owner. Close one only on evidence or a person's
   word, and put that evidence in the outcome.
 - Every write records which client made it (via). Nothing is posted or sent anywhere.
