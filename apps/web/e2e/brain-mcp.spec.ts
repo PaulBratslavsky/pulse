@@ -22,6 +22,7 @@ const BRAIN_TOOLS = [
   'brain-youtube-videos',
   'brain-video-results',
   'brain-save-report',
+  'brain-reports',
   'brain-decisions',
   'brain-update-decision',
 ]
@@ -73,7 +74,13 @@ test.describe('the brain on the MCP server', () => {
     const register = await request.post(`${STRAPI_URL}/admin/register-admin`, {
       data: { firstname: 'E2E', lastname: 'Admin', email: `e2e-admin-${suffix}@example.com`, password: `E2e-${suffix}-Pass1` },
     })
-    if (!register.ok()) return // an admin already exists: not a fresh database
+    if (!register.ok()) {
+      // On a developer's database an admin already exists, so the tests skip.
+      // CI always starts fresh: a failure there means the route or its rules
+      // changed, and skipping would switch this smoke test off unnoticed.
+      if (process.env.CI) throw new Error(`register-admin failed on CI (${register.status()}): ${(await register.text()).slice(0, 300)}`)
+      return
+    }
     adminJwt = (await register.json()).data.token
 
     const created = await request.post(`${STRAPI_URL}/admin/admin-tokens`, {
@@ -134,5 +141,50 @@ test.describe('the brain on the MCP server', () => {
     const channels = await mcp.call('brain-youtube-channels', { days: 7 })
     expect(channels.error).toBeUndefined()
     expect(Array.isArray(channels.result.channels)).toBeTruthy()
+  })
+
+  test('the decisions loop: save a report, read it back, see its decisions in due order', async ({ request }) => {
+    test.skip(!accessKey, 'needs a database with no admin yet (CI)')
+    const mcp = mcpClient(request, accessKey)
+    await mcp.connect()
+    const date = '2001-01-31' // far from any real report date
+
+    // a bad due date refuses the whole save, so no half-saved report is left behind
+    const bad = await mcp.call('brain-save-report', {
+      date,
+      summary: '# e2e report',
+      decisions: [{ text: 'valid one', due: '2001-02-10' }, { text: 'bad one', due: '2001-02-30' }],
+    })
+    expect(bad.error).toBeUndefined()
+    expect(bad.result.saved).toBe(false)
+    expect(bad.result.reason).toContain('decisions[1].due')
+    const none = await mcp.call('brain-reports', { date })
+    expect(none.result.error).toMatch(/no report found/)
+
+    const saved = await mcp.call('brain-save-report', {
+      date,
+      summary: '# e2e report',
+      data: { views: 1 },
+      decisions: [
+        { text: 'later', owner: 'e2e', due: '2001-03-01' },
+        { text: 'sooner', owner: 'e2e', due: '2001-02-10' },
+        { text: 'undated', owner: 'e2e' },
+      ],
+    })
+    expect(saved.result.saved).toBe(true)
+
+    const list = await mcp.call('brain-reports', {})
+    const row = list.result.reports.find((r: any) => r.date === date)
+    expect(row.decisionCounts).toEqual({ open: 3, done: 0, dropped: 0 })
+
+    const full = await mcp.call('brain-reports', { date })
+    expect(full.result.report.summary).toBe('# e2e report')
+    expect(full.result.report.data).toEqual({ views: 1 })
+    expect(full.result.report.decisions.map((d: any) => d.text)).toEqual(['sooner', 'later', 'undated'])
+
+    const open = await mcp.call('brain-decisions', { owner: 'e2e' })
+    const mine = open.result.decisions.filter((d: any) => d.report?.date === date)
+    expect(mine.map((d: any) => d.text)).toEqual(['sooner', 'later', 'undated'])
+    expect(mine.map((d: any) => d.overdue)).toEqual([true, true, false]) // 2001 is long past
   })
 })
