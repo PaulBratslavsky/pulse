@@ -28,7 +28,7 @@ export type BrainTool = {
   execute: (strapi: Core.Strapi, args: any, meta: { via: string }) => Promise<unknown>;
 };
 
-const brain = (strapi: Core.Strapi, name: 'stats' | 'reports') => strapi.plugin('brain').service(name) as any;
+const brain = (strapi: Core.Strapi, name: 'stats' | 'reports' | 'topics') => strapi.plugin('brain').service(name) as any;
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}/, 'YYYY-MM-DD');
 /** a whole day and nothing after it; the service also checks it is a real calendar day */
@@ -87,8 +87,8 @@ export const BRAIN_TOOLS: BrainTool[] = [
     title: 'Brain: YouTube videos for a channel',
     description:
       "One channel's videos, newest first, each with its latest stored views and average views per day " +
-      'since publish. Shorts are 180 s or less. Topic is set by people in the admin, so most videos have ' +
-      'none until someone tags them.',
+      'since publish. Shorts are 180 s or less. Topic is set by people in the admin or with ' +
+      'brain-tag-videos; untagged=true lists the videos that have none yet.',
     access: 'read',
     input: () =>
       z.object({
@@ -96,6 +96,7 @@ export const BRAIN_TOOLS: BrainTool[] = [
         since: isoDate.optional().describe('Only videos published on or after this date (YYYY-MM-DD)'),
         shorts: z.enum(['yes', 'no']).optional().describe("'yes' = Shorts only, 'no' = long videos only (default both)"),
         topic: z.string().optional().describe('Exact topic, case-insensitive'),
+        untagged: z.boolean().optional().describe('Only videos with no topic yet (to tag them with brain-tag-videos)'),
         limit: z.number().int().min(1).max(200).optional().describe('Max videos (default 50)'),
       }),
     execute: (strapi, args) => brain(strapi, 'stats').videos(args),
@@ -113,6 +114,32 @@ export const BRAIN_TOOLS: BrainTool[] = [
     access: 'read',
     input: () => z.object({ video: z.string().min(1).describe('YouTube video id (the 11 characters after v=)') }),
     execute: (strapi, args) => brain(strapi, 'stats').videoResults(args),
+  },
+
+  {
+    name: 'brain-tag-videos',
+    title: 'Brain: tag videos with a topic',
+    description:
+      'Set the topic on up to 100 tracked videos, so brain-video-results can compare each one with ' +
+      "its topic's median. Topics compare without case. A video that already has a different topic " +
+      'keeps it unless overwrite=true (a person may have set it). topic null or empty clears it, also ' +
+      'only with overwrite. Writes only the topic; the daily sync never changes it. Returns what ' +
+      'happened to each video: set, clear, unchanged, kept, not-found or invalid.',
+    access: 'write',
+    input: () =>
+      z.object({
+        tags: z
+          .array(
+            z.object({
+              video: z.string().min(1).describe('YouTube video id (the 11 characters after v=)'),
+              topic: z.string().max(200).nullable().describe('The topic, e.g. "Getting started"; null clears it'),
+            })
+          )
+          .min(1)
+          .max(100),
+        overwrite: z.boolean().optional().describe('Replace or clear a topic a video already has'),
+      }),
+    execute: (strapi, args) => brain(strapi, 'topics').tag(args),
   },
 
   {

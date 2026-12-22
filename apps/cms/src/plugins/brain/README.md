@@ -14,7 +14,7 @@ All tables are prefixed `brain_` (Pulse already has a `channels` table).
 | Content type | Fields | Notes |
 |---|---|---|
 | `plugin::brain.channel` | `handle` (unique), `youtubeChannelId` (unique), `title`, `kind` (own / competitor / creator), `active`, `uploadsPlaylistId`, `lastSyncedOn` | Seeded on first boot when empty. Inactive channels keep their history but are not synced or reported. |
-| `plugin::brain.video` | `youtubeVideoId` (unique), `channel`, `title`, `postedAt`, `durationSeconds`, `isShort`, `topic` | `postedAt` is YouTube's publish time (Strapi owns `publishedAt`). `isShort` = 1–180 s; a live stream or premiere with no duration yet is not a Short. `topic` is set by people in the Content Manager and never overwritten by the sync. |
+| `plugin::brain.video` | `youtubeVideoId` (unique), `channel`, `title`, `postedAt`, `durationSeconds`, `isShort`, `topic` | `postedAt` is YouTube's publish time (Strapi owns `publishedAt`). `isShort` = 1–180 s; a live stream or premiere with no duration yet is not a Short. `topic` is set by people in the Content Manager or with `brain-tag-videos`, and never overwritten by the sync. |
 | `plugin::brain.channel-snapshot` | `channel`, `takenOn` (date), `subscribers` (null when hidden), `totalViews`, `videoCount`, `dayKey` (unique) | One per channel per UTC day. |
 | `plugin::brain.video-snapshot` | `video`, `takenOn`, `views`, `likes`, `comments`, `dayKey` (unique) | One per video per UTC day. Likes/comments null when hidden or off. |
 | `plugin::brain.report` | `date`, `kind` (`youtube-monthly`), `summary` (Markdown), `data` (JSON), `decisions`, `via` | One per kind and date. |
@@ -67,8 +67,9 @@ tool registry and in-app assistant don't include them.
 | `brain-guide` | read | How to use the brain and read its numbers (`server/src/mcp/guide.ts`), plus the running build: version, commit, build time, boot time. Agents call it once a session |
 | `brain-health` | read | Data freshness: status (`ok` / `attention` / `off`), the sync switch and its last run (kept in the plugin store), each channel's newest snapshot, the day expected and the days missing in the window, overdue decisions, the latest report, and plain-language findings. Agents call it before writing a report |
 | `brain-youtube-channels` | read | Each active channel's latest snapshot, its baseline N days ago (default 30), deltas in subscribers and total views, long videos and Shorts published in the window, median views of its last 10 long videos |
-| `brain-youtube-videos` | read | A channel's videos (filters: `since`, `shorts`, `topic`), each with latest views and views per day since publish |
+| `brain-youtube-videos` | read | A channel's videos (filters: `since`, `shorts`, `topic`, `untagged`), each with latest views and views per day since publish |
 | `brain-video-results` | read | One video's views at ~7, ~30 and ~90 days (nearest snapshot within ±2 / ±4 / ±11 days; null with a reason otherwise), plus the median of the same milestones across its channel's videos with the same topic and format |
+| `brain-tag-videos` | write | Sets the topic on up to 100 videos. Topics compare without case; a topic already set is kept unless `overwrite: true`; null clears (also only with `overwrite`). Writes only `topic` |
 | `brain-save-report` | write | Saves a report and its proposed decisions (open). Refuses a second report for the same kind and date unless `overwrite: true`, which replaces summary and data but never removes decisions. Checks every date first: if the report date or a due date isn't a real day, nothing is saved |
 | `brain-reports` | read | Saved reports, newest first, each with its decision counts (open, done, dropped). With `date` or `documentId`: one report in full (summary, data, decisions) |
 | `brain-decisions` | read | Decisions, open by default, soonest due first (sorted before the limit is applied), with their report and `overdue` |

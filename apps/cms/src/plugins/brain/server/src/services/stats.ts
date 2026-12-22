@@ -146,7 +146,7 @@ export const stats = ({ strapi }: { strapi: Core.Strapi }) => ({
   },
 
   /** brain-youtube-videos */
-  async videos(args: { channel: string; since?: string; shorts?: 'yes' | 'no'; topic?: string; limit?: number }) {
+  async videos(args: { channel: string; since?: string; shorts?: 'yes' | 'no'; topic?: string; untagged?: boolean; limit?: number }) {
     const ch: any = await this.findChannel(args.channel);
     if (!ch) return { error: `no tracked channel "${args.channel}" — brain-youtube-channels lists them` };
     const limit = args.limit ?? 50;
@@ -156,6 +156,7 @@ export const stats = ({ strapi }: { strapi: Core.Strapi }) => ({
       ...(args.shorts === 'yes' ? { isShort: true } : {}),
       ...(args.shorts === 'no' ? { isShort: false } : {}),
       ...(args.topic ? { topic: { $eqi: args.topic } } : {}),
+      ...(args.untagged ? { $or: [{ topic: { $null: true } }, { topic: '' }] } : {}),
     };
     const [rows, total] = await Promise.all([
       docs(strapi, UID.video).findMany({ filters, sort: 'postedAt:desc', limit }),
