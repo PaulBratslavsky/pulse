@@ -36,6 +36,17 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin =>
     config: { youtubeUploadsLimit: env.int('BRAIN_YOUTUBE_UPLOADS_LIMIT', 100) },
   },
 
+  // AEO Tracker (npm: strapi-plugin-aeo-tracker): how often AI models name
+  // Strapi and its competitors. Runs cost money and need ANTHROPIC_API_KEY,
+  // GEMINI_API_KEY and/or OPENAI_API_KEY (a missing key only switches that
+  // model off). AEO_DEMO=true shows made-up answers and makes no API calls.
+  // The admin's Settings > AEO Tracker > Configuration can override both.
+  // Its schedule stays off unless switched on in this config.
+  'aeo-tracker': {
+    enabled: true,
+    config: { demo: env.bool('AEO_DEMO', false) },
+  },
+
   'users-permissions': {
     config: {
       // DECISION 2026-07-28: long-lived JWTs matching the 7-day auth cookie.
